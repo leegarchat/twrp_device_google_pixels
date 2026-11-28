@@ -6,12 +6,20 @@
 # Metadata encryption: aes-256-xts:wrappedkey_v0 via Trusty TEE
 #
 # Android fstab file.
+# Logical partitions ship erofs-first twins exactly like stock vendor fstab (erofs, then the ext4/GSI fallback line):
+# erofs ports (e.g. ColorOS system) fail to mount on ext4-only entries, so both fs types are listed.
 #<src>                                                   <mnt_point>          <type>  <mnt_flags and options>                    <fs_mgr_flags>
+system                                                   /system              erofs   noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
 system                                                   /system              ext4    noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
+system_dlkm                                              /system_dlkm         erofs   noatime,ro                                wait,slotselect,avb=vbmeta_system,avb_keys=no_such_key,logical,first_stage_mount,readahead_size_kb=128
 system_dlkm                                              /system_dlkm         ext4    noatime,ro                                wait,slotselect,avb=vbmeta_system,avb_keys=no_such_key,logical,first_stage_mount,readahead_size_kb=128
+system_ext                                               /system_ext          erofs   noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
 system_ext                                               /system_ext          ext4    noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
+product                                                  /product             erofs   noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
 product                                                  /product             ext4    noatime,ro                                wait,slotselect,avb=vbmeta_system,logical,first_stage_mount,readahead_size_kb=128
+vendor                                                   /vendor              erofs   noatime,ro                                wait,slotselect,avb=vbmeta_vendor,logical,first_stage_mount,readahead_size_kb=128
 vendor                                                   /vendor              ext4    noatime,ro                                wait,slotselect,avb=vbmeta_vendor,logical,first_stage_mount,readahead_size_kb=128
+vendor_dlkm                                              /vendor_dlkm         erofs   noatime,ro                                wait,slotselect,avb=vbmeta,avb_keys=no_such_key,logical,first_stage_mount
 vendor_dlkm                                              /vendor_dlkm         ext4    noatime,ro                                wait,slotselect,avb=vbmeta,avb_keys=no_such_key,logical,first_stage_mount
 /dev/block/platform/14700000.ufs/by-name/boot            /boot                emmc    defaults                                  slotselect,avb=boot,first_stage_mount
 /dev/block/platform/14700000.ufs/by-name/init_boot       /init_boot           emmc    defaults                                  slotselect,avb=init_boot,first_stage_mount
