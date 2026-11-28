@@ -5544,9 +5544,31 @@ bool TWPartitionManager::Prepare_Super_Volume(TWPartition* twrpPart) {
 
     fstab.emplace_back(fstabEntry);
     if (!fs_mgr_update_logical_partition(&fstabEntry)) {
+        // Fox: on-demand dm node creation. The boot-time full-table pass
+        // can miss partitions (uevent/dongle storm tearing down dm,
+        // foreign LP tables), and without a node the mount below can
+        // never succeed ("unable to update logical partition" + invisible
+        // in the Mount menu — field case: ColorOS erofs system_b present
+        // in metadata but with no /dev/block/mapper entry). siw maps
+        // exactly one partition from live metadata; no-op when present.
+        std::string full = bare_partition_name + PartitionManager.Get_Active_Slot_Suffix();
+        std::string node = "/dev/block/mapper/" + full;
+        struct stat st;
+        if (stat(node.c_str(), &st) != 0) {
+            std::string cmd = "/system/bin/siw map --partition " + full + " " + Get_Super_Partition();
+            std::string result;
+            LOGINFO("Fox: dm node %s missing, creating via siw\n", node.c_str());
+            if (TWFunc::Exec_Cmd(cmd, result) != 0) {
+                LOGINFO("Fox: siw map failed for %s: %s\n", full.c_str(), result.c_str());
+            } else if (fs_mgr_update_logical_partition(&fstabEntry)) {
+                LOGINFO("Fox: dm node %s created on demand\n", node.c_str());
+                goto updated;
+            }
+        }
         LOGINFO("unable to update logical partition: %s\n", twrpPart->Get_Mount_Point().c_str());
         return false;
     }
+updated:
 
 	while (access(fstabEntry.blk_device.c_str(), F_OK) != 0) {
 		usleep(100);

@@ -1145,7 +1145,39 @@
  	LOGINFO("Trying to prepare %s from super partition\n", bare_partition_name.c_str());
  
  	std::string blk_device_partition;
-@@ -4699,14 +5567,21 @@
+@@ -4676,9 +5544,31 @@
+ 
+     fstab.emplace_back(fstabEntry);
+     if (!fs_mgr_update_logical_partition(&fstabEntry)) {
++        // Fox: on-demand dm node creation. The boot-time full-table pass
++        // can miss partitions (uevent/dongle storm tearing down dm,
++        // foreign LP tables), and without a node the mount below can
++        // never succeed ("unable to update logical partition" + invisible
++        // in the Mount menu — field case: ColorOS erofs system_b present
++        // in metadata but with no /dev/block/mapper entry). siw maps
++        // exactly one partition from live metadata; no-op when present.
++        std::string full = bare_partition_name + PartitionManager.Get_Active_Slot_Suffix();
++        std::string node = "/dev/block/mapper/" + full;
++        struct stat st;
++        if (stat(node.c_str(), &st) != 0) {
++            std::string cmd = "/system/bin/siw map --partition " + full + " " + Get_Super_Partition();
++            std::string result;
++            LOGINFO("Fox: dm node %s missing, creating via siw\n", node.c_str());
++            if (TWFunc::Exec_Cmd(cmd, result) != 0) {
++                LOGINFO("Fox: siw map failed for %s: %s\n", full.c_str(), result.c_str());
++            } else if (fs_mgr_update_logical_partition(&fstabEntry)) {
++                LOGINFO("Fox: dm node %s created on demand\n", node.c_str());
++                goto updated;
++            }
++        }
+         LOGINFO("unable to update logical partition: %s\n", twrpPart->Get_Mount_Point().c_str());
+         return false;
+     }
++updated:
+ 
+ 	while (access(fstabEntry.blk_device.c_str(), F_OK) != 0) {
+ 		usleep(100);
+@@ -4699,14 +5589,21 @@
  	bool status = true;
  	std::vector<TWPartition*>::iterator iter;
  
@@ -1169,7 +1201,7 @@
  	}
  	Update_System_Details();
  	return status;
-@@ -4835,6 +5710,912 @@
+@@ -4835,6 +5732,912 @@
  	}
  }
  
@@ -2082,7 +2114,7 @@
  bool TWPartitionManager::Unmap_Super_Devices() {
  	bool destroyed = false;
  #ifndef TW_EXCLUDE_APEX
-@@ -4852,13 +6633,13 @@
+@@ -4852,13 +6655,13 @@
  				blk_device_partition.append(PartitionManager.Get_Active_Slot_Suffix());
  			(*iter)->UnMount(false);
  			LOGINFO("removing dynamic partition: %s\n", blk_device_partition.c_str());
@@ -2098,7 +2130,7 @@
  			}
  			iter = Partitions.erase(iter);
  			delete part;
-@@ -4877,9 +6658,45 @@
+@@ -4877,9 +6680,45 @@
  		while ((de = readdir(d)) != NULL) {
  			if (de->d_type == DT_LNK) {
  				std::string partition = de->d_name;
@@ -2146,7 +2178,7 @@
  					if (!destroyed) {
  						closedir(d);
  						return false;
-@@ -4941,6 +6758,21 @@
+@@ -4941,6 +6780,21 @@
  
  mount:
  	mtp_was_enabled = TWFunc::Toggle_MTP(false);
