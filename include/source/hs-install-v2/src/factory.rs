@@ -631,11 +631,18 @@ pub fn run(a: run::Args) -> i32 {
     if live.target_group.is_empty() {
         return fail(&mut out, "no live target group (cannot create super members)", crate::EXIT_FAIL);
     }
+    // Group budget for --group-size auto-creation (missing group after a
+    // foreign/partial super, e.g. a port that dd'ed its own LP table):
+    // the exact set being created, fits by construction.
+    let group_budget: u64 = super_names
+        .iter()
+        .map(|n| parts.iter().find(|p| &p.name == n).map(|p| p.size).unwrap_or(0))
+        .sum();
     for n in &super_names {
         let full = format!("{n}_{target}");
         let sz = parts.iter().find(|p| &p.name == n).map(|p| p.size).unwrap_or(0);
         out.log(&format!("create=[{full}] group=[{}]", live.target_group));
-        if let Err(e) = rebuild::create_meta(&siw, &full, &live.target_group, sz) {
+        if let Err(e) = rebuild::create_meta(&siw, &full, &live.target_group, sz, group_budget) {
             return fail(&mut out, &format!("create {full}: {e}"), crate::EXIT_FAIL);
         }
     }

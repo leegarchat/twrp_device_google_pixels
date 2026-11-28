@@ -5,7 +5,7 @@
 //! siw CLI shapes (see super-image-worker-cli):
 //!   siw remove <image> <name> -s <0|1> -y
 //!   siw create <image> -n <name> --group <G> --size <bytes>
-//!       --attrs slot_suffixed -s <0|1>
+//!       --group-size <bytes> --attrs slot_suffixed -s <0|1>
 //!   siw unmap <name>
 //!   siw map --partition <name> --force-writable <image>
 
@@ -80,33 +80,42 @@ pub fn remove_meta(siw: &str, full: &str) -> Result<(), String> {
 /// carries the slot suffix on these devices.
 /// Factory convention: FULL stored names, readonly, NO slot_suffixed
 /// flag (a flag would make readers append a second suffix).
+/// --group-size auto-creates a missing group (fresh/foreign super where
+/// the target group was wiped with its last member, e.g. a port that
+/// dd'ed its own LP table): without it create fails with "group not
+/// found". Idempotent when the group already exists.
+pub fn create_args(full: &str, group: &str, size: u64, group_size: u64, slot: &str) -> Vec<String> {
+    vec![
+        "create".to_string(),
+        SUPER_BLOCK.to_string(),
+        "-n".to_string(),
+        full.to_string(),
+        "--group".to_string(),
+        group.to_string(),
+        "--size".to_string(),
+        size.to_string(),
+        "--group-size".to_string(),
+        group_size.to_string(),
+        "--attrs".to_string(),
+        "readonly".to_string(),
+        "-s".to_string(),
+        slot.to_string(),
+    ]
+}
+
 pub fn create_meta(
     siw: &str,
     full: &str,
     group: &str,
     size: u64,
+    group_size: u64,
 ) -> Result<(), String> {
-    let size_s = size.to_string();
     let mut ok_count = 0;
     let mut last_err = String::new();
     for slot in ["0", "1"] {
-        match siw_cmd(
-            siw,
-            &[
-                "create",
-                SUPER_BLOCK,
-                "-n",
-                full,
-                "--group",
-                group,
-                "--size",
-                &size_s,
-                "--attrs",
-                "readonly",
-                "-s",
-                slot,
-            ],
-        ) {
+        let args = create_args(full, group, size, group_size, slot);
+        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        match siw_cmd(siw, &arg_refs) {
             Ok(_) => ok_count += 1,
             Err(e) => last_err = e,
         }
@@ -296,4 +305,19 @@ pub fn unmount_unmap_all(
         }
     }
     Ok(gone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_args_carries_group_size() {
+        let a = create_args("system_b", "google_dynamic_partitions_b", 1146028032, 8527020032, "0");
+        let joined = a.join(" ");
+        assert!(joined.contains("--group google_dynamic_partitions_b"));
+        assert!(joined.contains("--size 1146028032"));
+        assert!(joined.contains("--group-size 8527020032"));
+        assert!(joined.ends_with("-s 0"));
+    }
 }

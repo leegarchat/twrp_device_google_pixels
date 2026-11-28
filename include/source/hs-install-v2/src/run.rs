@@ -456,8 +456,8 @@ pub fn run(a: Args) -> i32 {
                 out.log(&format!(
                     "create=[{full}] group=[{grp}] part=[{n}]"
                 ));
-                if let Err(e) = rebuild::create_meta(&siw, &full, &grp, out_of(n))
-                    .or_else(|_| rebuild::create_meta(&siw, &full, &grp2, out_of(n)))
+                if let Err(e) = rebuild::create_meta(&siw, &full, &grp, out_of(n), g.size)
+                    .or_else(|_| rebuild::create_meta(&siw, &full, &grp2, out_of(n), g.size))
                 {
                     return fail(&mut out, &format!("create {full}: {e}"), crate::EXIT_FAIL);
                 }
