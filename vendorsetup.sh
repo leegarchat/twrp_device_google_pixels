@@ -160,6 +160,10 @@ export OF_ENABLE_LPTOOLS=1
 export OF_USE_GREEN_LED=0
 export OF_NO_SPLASH_CHANGE=1
 export OF_RECOVERY_AB_FULL_REFLASH_RAMDISK=1
+# Do not auto-reboot to system after OpenRecoveryScript operations
+# (updater/installer scripts): stay in recovery so the user sees the
+# result and decides next steps. Same as garnet's OF_DISABLE_ORS_AUTO_REBOOT.
+export OF_DISABLE_ORS_AUTO_REBOOT=1
 
 # --- dm-crypt teardown before /data format (metadata encryption) ---
 # Without this, /dev/block/mapper/userdata stays open after unmount,
