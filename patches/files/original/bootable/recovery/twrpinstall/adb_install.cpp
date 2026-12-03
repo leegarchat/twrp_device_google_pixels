@@ -31,6 +31,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <map>
 #include <utility>
@@ -64,9 +65,11 @@ pid_t GetMiniAdbdPid() {
   return child;
 }
 
-static bool SetUsbConfig(const std::string& state) {
-  android::base::SetProperty("sys.usb.config", state);
-  return android::base::WaitForProperty("sys.usb.state", state);
+static bool SetUsbConfig(
+    const std::string& state,
+    std::chrono::milliseconds timeout = std::chrono::milliseconds::max()) {
+  return android::base::SetProperty("sys.usb.config", state) &&
+         android::base::WaitForProperty("sys.usb.state", state, timeout);
 }
 
 // Parses the minadbd command in |message|; returns MinadbdCommand::kError upon errors.
@@ -282,8 +285,8 @@ static void ListenAndExecuteMinadbdCommands(
 static void CreateMinadbdServiceAndExecuteCommands(
     const std::map<MinadbdCommand, CommandFunction>& command_map,
     bool rescue_mode __unused, std::string install_file __unused) {
-  signal(SIGPIPE, SIG_IGN);
-
+  // Recovery already ignores SIGPIPE. Keep that disposition across sideload
+  // so disconnecting an ADB client cannot terminate the recovery process.
   android::base::unique_fd recovery_socket;
   android::base::unique_fd minadbd_socket;
   if (!android::base::Socketpair(AF_UNIX, SOCK_STREAM, 0, &recovery_socket, &minadbd_socket)) {
@@ -335,16 +338,17 @@ static void CreateMinadbdServiceAndExecuteCommands(
       LOG(ERROR) << "\n(adbd status " << WEXITSTATUS(status) << ")";
     }
   }
-
-  signal(SIGPIPE, SIG_DFL);
 }
 
   int twrp_sideload(const char* install_file, Device::BuiltinAction* reboot_action) {
 
-  // Save the usb state to restore after the sideload operation.
-  std::string usb_state = android::base::GetProperty("sys.usb.state", "none");
-  // Clean up state and stop adbd.
-  if (usb_state != "none" && !SetUsbConfig("none")) {
+  // The GUI can request ADB after stopping MTP while init still reports the
+  // previous composite state. Restoring MTP would wait for a server the GUI
+  // only restarts after this function returns.
+  const std::string usb_config = android::base::GetProperty("sys.usb.config", "none");
+  // Wait for init to tear down the current gadget before starting minadbd.
+  if ((usb_config != "none" || android::base::GetProperty("sys.usb.state", "none") != "none") &&
+      !SetUsbConfig("none")) {
     LOG(ERROR) << "Failed to clear USB config";
     return INSTALL_ERROR;
   }
@@ -367,16 +371,14 @@ static void CreateMinadbdServiceAndExecuteCommands(
 
   CreateMinadbdServiceAndExecuteCommands(command_map, false, install_file);
 
-  // Clean up before switching to the older state, for example setting the state
-  // to none sets sys/class/android_usb/android0/enable to 0.
-  if (!SetUsbConfig("none")) {
-    LOG(ERROR) << "Failed to clear USB config";
+  // Let the caller complete the install UI even if USB fails to reconnect.
+  constexpr auto kUsbRestoreTimeout = std::chrono::seconds(5);
+  if (!SetUsbConfig("none", kUsbRestoreTimeout)) {
+    LOG(ERROR) << "Failed to clear USB config after sideload";
   }
 
-  if (usb_state != "none") {
-    if (!SetUsbConfig(usb_state)) {
-      LOG(ERROR) << "Failed to set USB config to " << usb_state;
-    }
+  if (usb_config != "none" && !SetUsbConfig(usb_config, kUsbRestoreTimeout)) {
+    LOG(ERROR) << "Failed to restore USB config to " << usb_config;
   }
 
   return install_result;

@@ -1,6 +1,6 @@
 --- a/bootable/recovery/twrpinstall/adb_install.cpp
 +++ b/bootable/recovery/twrpinstall/adb_install.cpp
-@@ -349,6 +349,26 @@
+@@ -353,6 +353,26 @@
      return INSTALL_ERROR;
    }
  
