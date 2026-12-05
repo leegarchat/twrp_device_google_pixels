@@ -9,10 +9,10 @@
 //! (no manifest hashes exist), and bootstrap support files are read
 //! via the same pread paths (FUSE-safe).
 
-use crate::{backup, device, live, rebuild, run, weights, Out};
+use crate::{backup, contig, device, live, rebuild, run, weights, Out};
 use crate::{ffbpk, fzip};
 use payload_hs::layout;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -618,6 +618,38 @@ pub fn run(a: run::Args) -> i32 {
     }
     to_remove.sort();
     to_remove.dedup();
+    // Contiguity gate BEFORE anything is removed (same contract as OTA:
+    // siw create needs one contiguous extent; the byte-fit planner cannot
+    // see fragmentation). Escalate KILL to WipeAll when verified, abort
+    // cleanly when even the full wipe does not place.
+    {
+        let creates: Vec<(String, u64)> = super_names
+            .iter()
+            .map(|n| {
+                let sz = parts.iter().find(|p| &p.name == n).map(|p| p.size).unwrap_or(0);
+                (format!("{n}_{target}"), sz)
+            })
+            .collect();
+        let remove_set: BTreeSet<String> = to_remove.iter().cloned().collect();
+        if let Err(e) = contig::check(&siw, &remove_set, &creates) {
+            out.log(&format!("contiguity gate: {e}"));
+            let wipe: BTreeSet<String> =
+                live.current.keys().chain(live.target.keys()).cloned().collect();
+            match contig::check(&siw, &wipe, &creates) {
+                Ok(()) => {
+                    out.log("contiguity gate: KILL set fragments super, escalating to WipeAll (verified)");
+                    to_remove = wipe.into_iter().collect();
+                }
+                Err(e2) => {
+                    return fail(
+                        &mut out,
+                        &format!("{e}; wipe-all still does not fit ({e2}): abort, nothing written"),
+                        crate::EXIT_IMPOSSIBLE,
+                    );
+                }
+            }
+        }
+    }
     match rebuild::unmount_unmap_all(&siw, &live) {
         Ok(gone) => out.log(&format!("unmapped {} dm node(s)", gone.len())),
         Err(e) => return fail(&mut out, &e, crate::EXIT_FAIL),

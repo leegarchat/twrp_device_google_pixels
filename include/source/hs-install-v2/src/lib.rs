@@ -13,6 +13,7 @@
 //!   progress <frac> <secs> / set_progress <frac> / ui_print <text>
 
 pub mod backup;
+pub mod contig;
 pub mod device;
 pub mod factory;
 pub mod ffbpk;

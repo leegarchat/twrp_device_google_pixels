@@ -3,9 +3,9 @@
 //! Barrier per batch: all threads must validate, else finish the batch
 //! and roll back. Slot is NEVER switched here (caller does bootctl).
 
-use crate::{backup, device, live, ota, rebuild, weights, Out};
+use crate::{backup, contig, device, live, ota, rebuild, weights, Out};
 use payload_hs::{layout, manifest};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub struct Args {
     pub zip: String,
@@ -422,6 +422,39 @@ pub fn run(a: Args) -> i32 {
     }
     to_remove.sort();
     to_remove.dedup();
+    // Contiguity gate BEFORE anything is removed: siw create needs one
+    // contiguous extent per partition and the byte-fit planner cannot see
+    // fragmentation. Simulate the exact create order; escalate KILL to
+    // WipeAll when only the full wipe places; abort cleanly otherwise.
+    {
+        let mut creates: Vec<(String, u64)> = Vec::new();
+        if let Some(m) = &dm {
+            for g in &m.groups {
+                for n in &g.parts {
+                    creates.push((format!("{n}_{target}"), out_of(n)));
+                }
+            }
+        }
+        let remove_set: BTreeSet<String> = to_remove.iter().cloned().collect();
+        if let Err(e) = contig::check(&siw, &remove_set, &creates) {
+            out.log(&format!("contiguity gate: {e}"));
+            let wipe: BTreeSet<String> =
+                live.current.keys().chain(live.target.keys()).cloned().collect();
+            match contig::check(&siw, &wipe, &creates) {
+                Ok(()) => {
+                    out.log("contiguity gate: KILL set fragments super, escalating to WipeAll (verified)");
+                    to_remove = wipe.into_iter().collect();
+                }
+                Err(e2) => {
+                    return fail(
+                        &mut out,
+                        &format!("{e}; wipe-all still does not fit ({e2}): abort, nothing written"),
+                        crate::EXIT_IMPOSSIBLE,
+                    );
+                }
+            }
+        }
+    }
     // Unmount + unmap EVERYTHING on super first: raw LP writes are
     // refused while any dm mapping holds the device. Removals happen
     // only after the table is fully unmapped.
