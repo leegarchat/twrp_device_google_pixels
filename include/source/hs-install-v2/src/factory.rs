@@ -631,13 +631,14 @@ pub fn run(a: run::Args) -> i32 {
     if live.target_group.is_empty() {
         return fail(&mut out, "no live target group (cannot create super members)", crate::EXIT_FAIL);
     }
-    // Group budget for --group-size auto-creation (missing group after a
-    // foreign/partial super, e.g. a port that dd'ed its own LP table):
-    // the exact set being created, fits by construction.
-    let group_budget: u64 = super_names
-        .iter()
-        .map(|n| parts.iter().find(|p| &p.name == n).map(|p| p.size).unwrap_or(0))
-        .sum();
+    // Group max, stock-style: whole super minus metadata/reserve headroom.
+    // Used only when the target group is missing and must be auto-created
+    // (e.g. a foreign/partial super, like a port that dd'ed its own LP
+    // table). NOT the exact parts sum: zero headroom would starve future
+    // COW snapshots in this group, and the value must survive later OTAs,
+    // not just this install.
+    const GROUP_META_RESERVE: u64 = 24 * 1024 * 1024;
+    let group_budget: u64 = live.super_size.saturating_sub(GROUP_META_RESERVE);
     for n in &super_names {
         let full = format!("{n}_{target}");
         let sz = parts.iter().find(|p| &p.name == n).map(|p| p.size).unwrap_or(0);
