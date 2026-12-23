@@ -636,7 +636,15 @@ if [[ -n "$LATEST_IMG" ]]; then
         echo "[build] WARNING: magiskboot missing, skipping ramdisk extract"
     else
         "$MAGISKBOOT_BIN" unpack -h "$LATEST_IMG" | grep -E "VND_RAMDISK|DTB_SZ" || true
-        (cd "$AIO_WORK" && "$MAGISKBOOT_BIN" unpack "$LATEST_IMG" >/dev/null 2>&1)
+        # magiskboot unpack exits 3 (RETURN_VENDOR in Magisk's bootimg.cpp)
+        # for a vendor_boot image: that is success here. Under errexit (direct
+        # ./build.sh, e.g. CI) the bare call aborted the build right after a
+        # good image (exit code 3); sourced runs never noticed.
+        _mb_rc=0
+        (cd "$AIO_WORK" && "$MAGISKBOOT_BIN" unpack "$LATEST_IMG" >/dev/null 2>&1) || _mb_rc=$?
+        if [[ $_mb_rc -ne 0 && $_mb_rc -ne 3 ]]; then
+            echo "[build] WARNING: magiskboot unpack failed (rc=$_mb_rc)"
+        fi
         # magiskboot versions disagree on the recovery fragment path.
         if [[ ! -f "$AIO_WORK/$FRAG_SRC" && -f "$AIO_WORK/$FRAG_ALT" ]]; then
             FRAG_SRC="$FRAG_ALT"
