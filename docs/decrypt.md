@@ -37,6 +37,14 @@ Everything is built from source - there are **no prebuilt HALs** in the tree. St
 </details>
 
 <details>
+<summary>👥 Other users: private space, work profile, secondary users</summary>
+
+- After user 0 opens, `Decrypt_Device` walks every other FBE user. A profile with a **unified lock** ("same as device screen lock"; marker: `/data/system/users/<id>/gatekeeper.profile.key` up to Android 16, `/data/system_de/<id>/spblob/<protector>.profile_pwd` on Android 17 (same 108-byte IV + GCM layout); Android removes it when the profile gets its own lock) has a random 80-char password of its own, stored as IV + AES-GCM under the Keystore key `profile_key_name_decrypt_<id>` (Android 17: `profile_key_name_decrypt_<id>.<protector>`; locksettings namespace 103, auth-bound to user 0's SID, 30 s). `Decrypt_User_Unified_Profile` opens it: user 0's raw SP (kept in memory after fscrypt accepted it) → `sp-gk-authentication` subkey → gatekeeper verify of `spblob/0000000000000000.handle` straight on the Trusty TA over tipc (recovery has no gatekeeper HAL) → `addAuthToken` → Keystore decrypt → ordinary `Decrypt_User_Synth_Pass`. The typed password is not used for such a profile, so no weaver attempts are spent on it.
+- Other users get user 0's password, then the default one. Whoever is still locked stays so until *Decrypt users* opens it with its own password.
+
+</details>
+
+<details>
 <summary>💾 Vold multi-device (`MetadataCrypt` + libfstab)</summary>
 
 - Stock vold handles a single userdata device; on newer Pixels it is a zoned + alias set. Our patches add a mirrored parser in `partitionmanager.cpp` (stock `libfstab` untouched - no libfstab triplet in tree): `device=zoned:` / `device=exp:` / `exp_alias:`, the `user_devices` field, dm names and key subdirectories by basename (`zoned_device`), metadata timeout 30→120.

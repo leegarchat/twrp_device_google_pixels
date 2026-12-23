@@ -2811,7 +2811,15 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
 		while (!TWFunc::Path_Exists("/data/system/users/gatekeeper.password.key") && --retry_count)
 			usleep(2000); // A small sleep is needed after mounting /data to ensure reliable decrypt...maybe because of DE?
 		gui_msg(Msg("decrypting_user_fbe=Attempting to decrypt FBE for user {1}...")(user_id));
-		if (android::keystore::Decrypt_User(user_id, Password)) {
+		// Fox: a profile with a unified lock ("same as device screen lock",
+		// e.g. the private space) has a random password of its own; it is
+		// opened through user 0, whatever was typed. Typing user 0's
+		// password for it would only spend weaver attempts.
+		bool unified = user_id != 0 && android::keystore::Is_Unified_Profile(user_id);
+		if (unified)
+			LOGINFO("User %d uses the screen lock of user 0 (unified lock)\n", user_id);
+		if (unified ? android::keystore::Decrypt_User_Unified_Profile(user_id, 0)
+				: android::keystore::Decrypt_User(user_id, Password)) {
 			gui_msg(Msg("decrypt_user_success_fbe=User {1} Decrypted Successfully")(user_id));
 			Mark_User_Decrypted(user_id);
 			if (user_id == 0) {
@@ -2823,8 +2831,14 @@ int TWPartitionManager::Decrypt_Device(string Password, int user_id) {
 
 					int tmp_user_id = atoi((*iter).userId.c_str());
 					gui_msg(Msg("decrypting_user_fbe=Attempting to decrypt FBE for user {1}...")(tmp_user_id));
-					if (android::keystore::Decrypt_User(tmp_user_id, Password) ||
-					(Password != "!" && android::keystore::Decrypt_User(tmp_user_id, "!"))) { // "!" means default password
+					// Fox: unified-lock profiles open through user 0 (see above);
+					// the others are tried with the same password, then the default one.
+					bool tmp_unified = android::keystore::Is_Unified_Profile(tmp_user_id);
+					if (tmp_unified)
+						LOGINFO("User %d uses the screen lock of user 0 (unified lock)\n", tmp_user_id);
+					if (tmp_unified ? android::keystore::Decrypt_User_Unified_Profile(tmp_user_id, 0) :
+					(android::keystore::Decrypt_User(tmp_user_id, Password) ||
+					(Password != "!" && android::keystore::Decrypt_User(tmp_user_id, "!")))) { // "!" means default password
 						gui_msg(Msg("decrypt_user_success_fbe=User {1} Decrypted Successfully")(tmp_user_id));
 						Mark_User_Decrypted(tmp_user_id);
 					} else {

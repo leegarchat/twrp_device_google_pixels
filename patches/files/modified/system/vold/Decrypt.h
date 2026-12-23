@@ -39,6 +39,8 @@ namespace keystore {
     bool Decrypt_DE();
     bool Decrypt_User(const userid_t user_id, const std::string& Password);
     bool Reset_FBE_Caches();
+    bool Is_Unified_Profile(const userid_t user_id);
+    bool Decrypt_User_Unified_Profile(const userid_t user_id, const userid_t parent_id);
 }
 }
 __END_DECLS
