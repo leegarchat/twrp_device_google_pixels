@@ -36,6 +36,14 @@
 </details>
 
 <details>
+<summary>👥 Другие пользователи: частное пространство, рабочий профиль, вторичные пользователи</summary>
+
+- После открытия пользователя 0 `Decrypt_Device` обходит остальных пользователей FBE. У профиля с **общей блокировкой** («как на устройстве»; признак — `/data/system/users/<id>/gatekeeper.profile.key` до Android 16 и `/data/system_de/<id>/spblob/<protector>.profile_pwd` в Android 17 (те же 108 байт IV + GCM); Android удаляет его, когда у профиля появляется своя блокировка) свой случайный пароль из 80 символов. Он лежит как IV + AES-GCM под ключом Keystore `profile_key_name_decrypt_<id>` (в Android 17 — `profile_key_name_decrypt_<id>.<protector>`; пространство locksettings 103, привязан к SID пользователя 0, 30 с). `Decrypt_User_Unified_Profile` открывает его так: сырой SP пользователя 0 (остаётся в памяти после того, как fscrypt принял ключ) → подключ `sp-gk-authentication` → проверка `spblob/0000000000000000.handle` в gatekeeper напрямую через Trusty TA по tipc (HAL gatekeeper в рекавери нет) → `addAuthToken` → расшифровка в Keystore → обычный `Decrypt_User_Synth_Pass`. Введённый пароль для такого профиля не используется, попытки weaver на него не тратятся.
+- Остальным пользователям пробуется пароль пользователя 0, затем пароль по умолчанию. Кто остался закрыт, открывается своим паролем через «Расшифровка пользователя».
+
+</details>
+
+<details>
 <summary>💾 Мультидевайс vold (`MetadataCrypt` + libfstab)</summary>
 
 - Стоковый vold умеет один userdata-девайс; на новых Pixel это zoned + alias-набор. Наши патчи добавляют зеркальный парсер в `partitionmanager.cpp` (стоковый `libfstab` не тронут - тройки libfstab в дереве нет): `device=zoned:` / `device=exp:` / `exp_alias:`, поле `user_devices`, dm-имена и key-подкаталоги по basename (`zoned_device`), таймаут метадаты 30→120.
